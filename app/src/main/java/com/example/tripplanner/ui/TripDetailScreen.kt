@@ -22,6 +22,7 @@ import androidx.compose.material3.Card
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
@@ -73,6 +74,7 @@ import kotlinx.coroutines.launch
 fun TripDetailRoute(
     onBack: () -> Unit,
     onEdit: (tripId: Long) -> Unit,
+    onWeather: (tripId: Long) -> Unit,
     viewModel: TripDetailViewModel = viewModel(factory = TripDetailViewModel.Factory),
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
@@ -98,6 +100,7 @@ fun TripDetailRoute(
             snackbarHostState = snackbarHostState,
             onBack = onBack,
             onEdit = { onEdit(trip.id) },
+            onWeather = { onWeather(trip.id) },
             onDeleteTrip = viewModel::deleteTrip,
             onAddPlace = viewModel::addPlace,
             onTogglePlace = viewModel::togglePlaceVisited,
@@ -121,6 +124,7 @@ fun TripDetailScreen(
     snackbarHostState: SnackbarHostState,
     onBack: () -> Unit,
     onEdit: () -> Unit,
+    onWeather: () -> Unit,
     onDeleteTrip: () -> Unit,
     onAddPlace: (name: String, category: PlaceCategory) -> Unit,
     onTogglePlace: (placeId: Long) -> Unit,
@@ -172,6 +176,11 @@ fun TripDetailScreen(
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             item { TripHeader(trip) }
+            item {
+                OutlinedButton(onClick = onWeather, modifier = Modifier.fillMaxWidth()) {
+                    Text("🌤  Weather for the trip")
+                }
+            }
             item {
                 TabRow(selectedTabIndex = selectedTab) {
                     Tab(

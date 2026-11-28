@@ -12,9 +12,11 @@ object Routes {
     const val TRIPS = "trips"
     const val TRIP = "trip/{tripId}"
     const val TRIP_FORM = "trip_form?tripId={tripId}"
+    const val WEATHER = "weather/{tripId}"
 
     fun trip(id: Long) = "trip/$id"
     fun tripForm(id: Long? = null) = if (id == null) "trip_form" else "trip_form?tripId=$id"
+    fun weather(id: Long) = "weather/$id"
 }
 
 @Composable
@@ -35,6 +37,7 @@ fun TripPlannerNavHost(navController: NavHostController = rememberNavController(
             TripDetailRoute(
                 onBack = { navController.navigateUp() },
                 onEdit = { id -> navController.navigate(Routes.tripForm(id)) },
+                onWeather = { id -> navController.navigate(Routes.weather(id)) },
             )
         }
 
@@ -55,6 +58,13 @@ fun TripPlannerNavHost(navController: NavHostController = rememberNavController(
                     }
                 },
             )
+        }
+
+        composable(
+            route = Routes.WEATHER,
+            arguments = listOf(navArgument("tripId") { type = NavType.LongType }),
+        ) {
+            WeatherRoute(onBack = { navController.navigateUp() })
         }
     }
 }
