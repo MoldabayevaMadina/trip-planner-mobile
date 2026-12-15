@@ -38,6 +38,7 @@ import androidx.compose.ui.unit.dp
 import com.example.tripplanner.R
 import com.example.tripplanner.data.PackingItem
 import com.example.tripplanner.data.Place
+import com.example.tripplanner.data.SyncState
 import com.example.tripplanner.data.Trip
 import java.time.format.DateTimeFormatter
 import java.util.Locale
@@ -80,6 +81,7 @@ fun TripCard(trip: Trip, onClick: () -> Unit, modifier: Modifier = Modifier) {
                 }
                 Spacer(Modifier.height(8.dp))
                 VisitedProgress(visited = trip.visitedCount, total = trip.places.size)
+                SyncBadge(trip)
             }
         }
     }
@@ -247,5 +249,22 @@ fun LabeledTextField(
         singleLine = singleLine,
         minLines = minLines,
         modifier = modifier.fillMaxWidth(),
+    )
+}
+
+/** Shows whether the trip is already on the server. Nothing is shown for a synced trip. */
+@Composable
+fun SyncBadge(trip: Trip, modifier: Modifier = Modifier) {
+    val error = trip.syncError
+    val text = when {
+        error != null -> "⚠ Not synced: $error"
+        trip.syncState != SyncState.SYNCED -> "⏳ Waiting to sync"
+        else -> return
+    }
+    Text(
+        text = text,
+        style = MaterialTheme.typography.labelSmall,
+        color = if (error != null) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.tertiary,
+        modifier = modifier.padding(top = 4.dp),
     )
 }

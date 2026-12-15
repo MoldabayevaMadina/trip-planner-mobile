@@ -42,7 +42,6 @@ fun TripFormRoute(
     TripFormScreen(
         state = state,
         onCityChange = viewModel::onCityChange,
-        onCountryChange = viewModel::onCountryChange,
         onTitleChange = viewModel::onTitleChange,
         onStartDateChange = viewModel::onStartDateChange,
         onEndDateChange = viewModel::onEndDateChange,
@@ -58,7 +57,6 @@ fun TripFormRoute(
 fun TripFormScreen(
     state: TripFormUiState,
     onCityChange: (String) -> Unit,
-    onCountryChange: (String) -> Unit,
     onTitleChange: (String) -> Unit,
     onStartDateChange: (String) -> Unit,
     onEndDateChange: (String) -> Unit,
@@ -89,7 +87,12 @@ fun TripFormScreen(
                 label = "City *",
                 error = if (state.showErrors) state.cityError else null,
             )
-            LabeledTextField(value = state.country, onValueChange = onCountryChange, label = "Country")
+            Text(
+                text = if (state.country.isBlank()) "🌍 The country is found by the server after the trip is synced"
+                else "🌍 Country: ${state.country} (found by the server)",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
             LabeledTextField(
                 value = state.title,
                 onValueChange = onTitleChange,

@@ -7,14 +7,18 @@ import androidx.room.RoomDatabase
 import androidx.room.TypeConverters
 
 @Database(
-    entities = [TripEntity::class, PlaceEntity::class, PackingItemEntity::class, StatusChangeEntity::class],
-    version = 1,
+    entities = [
+        TripEntity::class, PlaceEntity::class, PackingItemEntity::class, StatusChangeEntity::class,
+        CountryCacheEntity::class, PopularPlaceCacheEntity::class, ProfileCacheEntity::class,
+    ],
+    version = 2,
     exportSchema = false,
 )
 @TypeConverters(Converters::class)
 abstract class TripDatabase : RoomDatabase() {
 
     abstract fun tripDao(): TripDao
+    abstract fun cacheDao(): CacheDao
 
     companion object {
         @Volatile
@@ -27,7 +31,10 @@ abstract class TripDatabase : RoomDatabase() {
                     context.applicationContext,
                     TripDatabase::class.java,
                     "trip_planner.db",
-                ).build().also { instance = it }
+                )
+                    .addMigrations(MIGRATION_1_2)     // keeps the user's data when the schema changes
+                    .build()
+                    .also { instance = it }
             }
     }
 }

@@ -44,6 +44,7 @@ data class TripFormUiState(
             return when {
                 start == null || end == null -> "Dates must look like 2026-11-03"
                 end.isBefore(start) -> "End date is before start date"
+                ChronoUnit.DAYS.between(start, end) + 1 > MAX_TRIP_DAYS -> "A trip can be at most $MAX_TRIP_DAYS days"
                 else -> null
             }
         }
@@ -57,6 +58,9 @@ data class TripFormUiState(
 
     val isValid: Boolean get() = cityError == null && dateError == null
 }
+
+/** Same limit as on the server (Django), so a trip saved offline is not rejected during sync. */
+const val MAX_TRIP_DAYS = 30
 
 class TripFormViewModel(
     savedStateHandle: SavedStateHandle,
@@ -90,7 +94,6 @@ class TripFormViewModel(
     }
 
     fun onCityChange(value: String) = _uiState.update { it.copy(city = value) }
-    fun onCountryChange(value: String) = _uiState.update { it.copy(country = value) }
     fun onTitleChange(value: String) = _uiState.update { it.copy(title = value) }
     fun onStartDateChange(value: String) = _uiState.update { it.copy(startDate = value) }
     fun onEndDateChange(value: String) = _uiState.update { it.copy(endDate = value) }
@@ -112,7 +115,6 @@ class TripFormViewModel(
                 base.copy(
                     title = state.title.trim().ifBlank { state.city.trim() },
                     city = state.city.trim(),
-                    country = state.country.trim(),
                     startDate = start,
                     endDate = end,
                     notes = state.notes.trim(),

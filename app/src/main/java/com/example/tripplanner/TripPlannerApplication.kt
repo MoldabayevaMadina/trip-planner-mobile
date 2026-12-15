@@ -1,41 +1,60 @@
 package com.example.tripplanner
 
 import android.app.Application
+import com.example.tripplanner.data.AuthRepository
+import com.example.tripplanner.data.ExploreRepository
 import com.example.tripplanner.data.NetworkWeatherRepository
 import com.example.tripplanner.data.RoomTripRepository
 import com.example.tripplanner.data.TripRepository
 import com.example.tripplanner.data.WeatherRepository
 import com.example.tripplanner.data.local.TripDatabase
+import com.example.tripplanner.data.remote.BackendClient
 import com.example.tripplanner.data.remote.RetrofitClient
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.launch
+import com.example.tripplanner.data.session.SessionStore
+import com.example.tripplanner.data.sync.TripSyncer
+import com.example.tripplanner.notifications.Notifications
+import com.example.tripplanner.work.WorkScheduler
 
+/**
+ * Manual dependency injection: every repository is created once here
+ * and passed to the ViewModels through their factories.
+ */
 class TripPlannerApplication : Application() {
 
-    /** Lives as long as the app; used for work that doesn't belong to one screen. */
-    private val applicationScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    // ---------- local storage ----------
+    val database: TripDatabase by lazy { TripDatabase.getInstance(this) }
+    val sessionStore: SessionStore by lazy { SessionStore(this) }
 
-    /** Local data: trips, places, packing list, status history (Room). */
+    // ---------- network ----------
+    private val backend: BackendClient by lazy { BackendClient(sessionStore) }
+
+    // ---------- background work ----------
+    val workScheduler: WorkScheduler by lazy { WorkScheduler(this) }
+
+    // ---------- repositories ----------
+
+    /** Trips: Room is the source for the screens; changes are synced with the server in the background. */
     val repository: TripRepository by lazy {
-        RoomTripRepository(TripDatabase.getInstance(this))
+        RoomTripRepository(database, onTripsChanged = { workScheduler.syncNow() })
     }
 
-    /** Remote data: weather from the Open-Meteo REST API (Retrofit). */
+    val tripSyncer: TripSyncer by lazy { TripSyncer(database, backend.api) }
+
+    val exploreRepository: ExploreRepository by lazy { ExploreRepository(database, backend.api) }
+
+    val authRepository: AuthRepository by lazy {
+        AuthRepository(database, backend.api, sessionStore, workScheduler, exploreRepository)
+    }
+
+    /** Weather from the Open-Meteo REST API (Retrofit). */
     val weatherRepository: WeatherRepository by lazy {
         NetworkWeatherRepository(RetrofitClient.weatherApi)
     }
 
     override fun onCreate() {
         super.onCreate()
-
-        val prefs = getSharedPreferences("app", MODE_PRIVATE)
-        if (!prefs.getBoolean("sample_added", false)) {
-            applicationScope.launch {
-                repository.addSampleData()
-                prefs.edit().putBoolean("sample_added", true).apply()
-            }
-        }
+        Notifications.createChannels(this)
+        workScheduler.schedulePeriodicWork()
+        if (sessionStore.current != null) workScheduler.syncNow()     // send what is waiting, get fresh trips
     }
 }

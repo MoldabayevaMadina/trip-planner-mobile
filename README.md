@@ -1,256 +1,327 @@
 # Trip Planner (Android)
 
-An Android app that helps you get ready for a trip: plan the places you want to visit,
-pack your bag with smart checklists, move the trip through its stages from planning to the end,
-keep trip notes, check the weather for every day of the trip and share the plan with your travel companions.
+**Trip Planner** helps you get ready for a trip. Plan the places you want to visit, pack your bag with smart checklists,
+move the trip from planning to the end, check the weather for every day, and keep everything in sync with the
+**Trip Planner website**. A trip created on the phone, even offline, appears on the website, and the other way round.
 
-Built with **Kotlin**, **Jetpack Compose**, **Material 3**, **Navigation Compose**, **Room** and **Retrofit**.
+The app works with its **own backend**: the Django REST API of the Trip Planner web project
+(`https://github.com/<your-account>/<web-repo>`). The website and the app share one account and one list of trips.
 
-## Weather for the trip (REST API, Task 4)
+Built with **Kotlin**, **Jetpack Compose**, **Material 3**, **Navigation Compose**, **Room**, **Retrofit + OkHttp**,
+**DataStore**, **WorkManager** and **Coroutines / Flow**.
 
-The trip screen has a **🌤 Weather for the trip** button. It opens a screen with the weather for every day of the trip,
-loaded from the free [Open-Meteo](https://open-meteo.com/) REST API (no API key) with **Retrofit** and **coroutines**.
-
-| Weather by day | Same dates last year | No internet |
-|---|---|---|
-| ![Forecast for every day of the trip](screenshots/weather_forecast.png) | ![A far trip: real weather on the same dates last year](screenshots/weather_last_year.png) | ![Error state with a Try again button](screenshots/weather_error.png) |
-
-### How it works
-
-1. **Geocoding** — `GET https://geocoding-api.open-meteo.com/v1/search?name=Istanbul&count=5`
-   turns the trip's city into coordinates (a result in the trip's country is preferred: Paris, France — not Paris, Texas).
-2. **Weather** — one of two endpoints, chosen by the trip dates:
-
-| Trip dates | Endpoint | Shown as |
-|---|---|---|
-| within the next 16 days | `api.open-meteo.com/v1/forecast` | Forecast (with the chance of rain) |
-| more than 16 days ahead | `archive-api.open-meteo.com/v1/archive`, dates minus one year | Same dates last year |
-| more than 60 days ago | `archive-api.open-meteo.com/v1/archive` | Actual weather |
-
-The two requests run one after another inside one coroutine, so the code reads like ordinary sequential code
-and the main thread is never blocked.
-
-### Requirements
-
-| Requirement | Implementation |
-|---|---|
-| Kotlin data classes for the API response | `data/remote/WeatherDtos.kt`: `GeocodingResponse`, `GeocodingResult`, `WeatherResponse`, `DailyDto`; `@SerializedName` maps JSON names such as `temperature_2m_max` |
-| Retrofit | `data/remote/WeatherApi.kt` — interface with `@GET` / `@Query`; `data/remote/RetrofitClient.kt` — one Retrofit + OkHttp instance, Gson converter, logging interceptor |
-| Coroutines | API functions are `suspend`; `WeatherViewModel` calls them in `viewModelScope.launch` |
-| Loading, success and error states | `WeatherUiState` sealed interface: `Loading` (progress indicator), `Success` (the list), `Error` (no internet / server error / city not found) with a **Try again** button |
-| LazyColumn | `WeatherScreen.kt`: a header card + one card per day (date, icon, description, max / min temperature, rain) with stable keys |
-| Repository + ViewModel, no Retrofit in the UI | `WeatherScreen` → `WeatherViewModel` → `WeatherRepository` → `WeatherApi`; the UI only sees `WeatherUiState` |
-
-- **DTO vs model:** `WeatherDtos.kt` mirrors the JSON (Open-Meteo returns the days as parallel arrays),
-  `Weather.kt` is the app model (`DayWeather` — one object per day). The repository converts one into the other,
-  so the screen does not depend on the API format.
-- **Errors** are turned into user messages in the ViewModel: `IOException` → "No internet connection",
-  `HttpException` → "Weather service error (code)", `CityNotFoundException` → "City … was not found".
-  `CancellationException` is rethrown, so closing the screen just stops the request.
-- **Rotation:** the request is made in the ViewModel's `init`, and the ViewModel survives rotation, so the data is not loaded again.
-- **Refresh** in the top bar loads the data again.
-- Requests are logged to Logcat (filter `okhttp`).
-
-## Trip status workflow (additional feature)
-
-Every trip goes through stages. Moving to the next stage is allowed only when its condition is met,
-and every change is saved to the history in the database.
-
-| Trips with statuses | Planning: blocked step | Ready | History |
-|---|---|---|---|
-| ![Trips list with a status badge on every card](screenshots/trip_status.png) | ![Planning: "Mark as ready" is disabled until everything is packed](screenshots/status_planning.png) | ![Ready: the trip can start only on its start date](screenshots/status_ready.png) | ![History of status changes](screenshots/status_history.png) |
-
-```
-PLANNING ──→ READY ──→ IN PROGRESS ──→ COMPLETED
-   │  ↑        │
-   │  └────────┘  back to planning
-   ↓
-CANCELLED ──→ PLANNING  (restore)
-```
-
-| Transition | Condition |
-|---|---|
-| Planning → Ready | at least one place, and every packing item is packed |
-| Ready → In progress | the start date has come |
-| In progress → Completed | all places are visited, or the last day has come |
-| Ready → Planning, → Cancelled, Cancelled → Planning | always |
-
-- A disabled button shows the reason, e.g. "⛔ Pack 2 more items" or "⛔ You can start on 2026-11-20".
-- The **Status** tab shows the current stage on a 4-step bar, the possible next steps and the full history with date and time.
-- Every trip card in the list shows a colored status badge; a change on the Status tab appears in the list at once.
-- The rules live in `data/TripWorkflow.kt` and are checked again in the repository before saving,
-  so the UI can't skip them.
-- The new status and its history record are saved in one Room transaction.
-- A snackbar confirms every change ("Status changed to 🎒 Ready").
-
-## Screenshots (Tasks 2–3)
-
-| Trips | New trip | Form validation |
-|---|---|---|
-| ![Trips list with search, filters and trip status](screenshots/image1.png) | ![New trip form with days preview](screenshots/image2.png) | ![Validation errors in the trip form](screenshots/image3.png) |
-
-| Places | Packing list | Undo delete |
-|---|---|---|
-| ![Places tab with categories and visited checkboxes](screenshots/image4.png) | ![Packing list with templates](screenshots/image5.png) | ![Snackbar with Undo after deleting a place](screenshots/image8.png) |
-
-| Share | Delete trip |
-|---|---|
-| ![Sharing the trip plan](screenshots/image6.png) | ![Delete confirmation dialog](screenshots/image7.png) |
+---
 
 ## Features
 
-- **Trips list** — search by city, country or title (debounced), filter *All / Upcoming / Past*, sorted by date, a status badge on every card.
-- **Trip status workflow** — *Planning → Ready → In progress → Completed* (or *Cancelled*) with conditions and history (see above).
-- **Countdown** — "In 5 days", "Tomorrow", "Now · day 2 of 5", "Finished".
-- **Create and edit trips** — a separate form screen with validation (city required, valid dates, end not before start) and a live "N days" preview.
-- **Trip notes** — hotel, booking number, contacts; shown on the trip screen and included when sharing.
-- **Places to visit** — add a place with a category (🏛 🖼 🍽 🚶 🛍 📍), tick it off when visited, progress bar.
-- **Packing list** — add items, tick them off (packed items move to the bottom), progress bar.
-- **Packing templates** — one tap adds a ready list (*Essentials, City, Beach, Mountains*); duplicates are skipped.
-- **Undo** — deleted places and packing items can be restored from a snackbar, at their old position.
-- **Safe delete** — deleting a trip asks for confirmation; the trip's places, packing list and history are deleted with it.
-- **Share** — sends the trip plan (status, dates, notes, places, what is still to pack) to Telegram, WhatsApp, SMS, etc.
-- **Weather for the trip** — forecast for every day from the Open-Meteo REST API, or the same dates last year for far trips (see above).
-- **Persistent data** — everything is stored in a local Room database and stays after the app is closed.
-- **Configuration changes** — data, open tab, dialogs and typed text survive screen rotation.
+| Area | What the user can do |
+|---|---|
+| **Account** | Sign up, log in, log out. The session is kept after the app is closed. |
+| **Profile** | Data from the server (username, email, date joined, trips on the server), sync status, notification settings |
+| **Explore** | Places planned in the most trips by all travellers; countries with visa info and a *Visa-free* filter |
+| **My trips** | Create, edit and delete trips; search, *All / Upcoming / Past* filter, countdown, status badge, sync badge |
+| **Synchronization** | Trips are synced with the website in both directions: create, edit and delete, also after working offline |
+| **Places** | Places to visit with a category (🏛 🖼 🍽 🚶 🛍 📍), visited checkboxes, progress bar, Undo |
+| **Packing list** | Items, packed checkboxes, ready templates (*Essentials, City, Beach, Mountains*), Undo |
+| **Status workflow** | *Planning → Ready → In progress → Completed* (or *Cancelled*) with conditions and history |
+| **Weather** | Forecast for every day of the trip from the Open-Meteo API, or the same dates last year for far trips |
+| **Notes and sharing** | Trip notes (synced); share the plan to Telegram, WhatsApp, SMS… |
+| **Notifications** | Reminder the day before a trip; result of a sync that was waiting for the internet |
+| **Offline** | Trips, places, packing list, the Explore catalog and the profile work without the internet |
 
-## How to run
+## Guest and authenticated user
 
-1. Clone the repository and open the folder in **Android Studio**.
-2. Wait for Gradle sync to finish.
-3. Select an emulator or device with **Android 8.0 (API 26) or newer** and press **Run ▶**.
-
-On the first launch the database is filled with three demo trips, so there is something to try right away.
-After that, all trips you create, change or delete are kept in the database between launches.
-
-The weather screen needs an internet connection (the app has the `INTERNET` permission). No API key is needed.
-To see the error state, turn on airplane mode on the emulator and press **Refresh**.
-
-## Navigation
-
-Four screens connected with **Navigation Compose** (`ui/TripPlannerNavHost.kt`):
-
-```
-trips ──tap a trip──► trip/{tripId} ──Edit──► trip_form?tripId={tripId}
-  │                        │
-  │                        └──🌤 Weather──► weather/{tripId}
-  │
-  └──+ New trip──► trip_form ──Create──► trip/{newId}   (the form is removed from the back stack)
-```
-
-- The trip id is passed as a route argument (`NavType.LongType`); the ViewModel reads it from `SavedStateHandle`.
-- System "Back" works through the navigation back stack.
-- When a trip disappears from the database, its screen returns to the list automatically.
-
-## Architecture (MVVM)
-
-```
-UI (Route + stateless Screen) ──events──► ViewModel ──suspend calls──► TripRepository ──► TripDao ──► Room (SQLite)
-            ▲                                │                                                │
-            └──── UiState (StateFlow) ◄──────┴────────────── Flow<List<Trip>> ◄───────────────┘
-
-WeatherScreen ──retry──► WeatherViewModel ──trip──► TripRepository (Room)
-      ▲                        │
-      │                        └──suspend──► WeatherRepository ──► WeatherApi (Retrofit) ──► Open-Meteo REST API
-      └── WeatherUiState (StateFlow): Loading / Success / Error
-```
-
-| Layer | Files | Responsibility |
+| | Guest | Logged-in user |
 |---|---|---|
-| **UI** | `TripsListScreen`, `TripDetailScreen`, `TripFormScreen`, `WeatherScreen`, `components/` | `...Route` connects to the ViewModel; `...Screen` is stateless and only gets state + callbacks |
-| **ViewModel** | `TripsListViewModel`, `TripDetailViewModel`, `TripFormViewModel`, `WeatherViewModel` | One ViewModel per screen; exposes `StateFlow<UiState>`; handles all user actions |
-| **Domain** | `data/Models.kt`, `data/Weather.kt`, `data/TripWorkflow.kt`, `data/PackingTemplates.kt` | Immutable models (`Trip`, `Place`, `PackingItem`, `TripStatus`, `StatusChange`, `DayWeather`, `TripWeather`) and the status rules |
-| **Repository** | `data/TripRepository.kt`, `data/RoomTripRepository.kt`, `data/WeatherRepository.kt` | Trips: single source of truth on Room. Weather: API calls and mapping DTO → model |
-| **Data source** | `data/local/` (Room), `data/remote/` (Retrofit) | Room entities, DAO, database, type converter; Retrofit interface, client and DTOs |
-| **App** | `TripPlannerApplication`, `MainActivity` | Creates the database, Room and weather repositories once; hosts the navigation graph (single-activity) |
+| Explore: popular places and countries | ✅ (cached, works offline) | ✅ + **how many of my trips** go to each country |
+| My trips, trip details, weather | ❌ login prompt | ✅ |
+| Profile | ❌ login prompt | ✅ |
+| Sync with the website, notifications | ❌ | ✅ |
 
-- **Unidirectional data flow:** state goes down, events go up. Composables never change data themselves.
-- **Reactive UI:** Room returns `Flow`, so after every insert, update or delete the new data reaches every screen without manual refreshing.
-- **Lifecycle-aware collection:** screens use `collectAsStateWithLifecycle()`, so collection pauses when the app is in the background.
-- **Coroutines:** DAO writes are `suspend` functions called with `viewModelScope.launch`, off the main thread;
-  the list screen combines trips, search and filter with `combine` + `debounce` + `stateIn`.
-- **Dependency injection (manual):** the database and both repositories are created once in `TripPlannerApplication`
-  and passed to every ViewModel through `viewModelFactory`.
-- **Network:** Retrofit `suspend` functions are called only from `WeatherRepository`; the UI never calls Retrofit directly.
+- A guest who opens **My trips** or **Profile** sees a *Log in / Sign up* card, not the screen.
+  Every restricted route (`trip/{id}`, `trip_form`, `weather/{id}`) is wrapped in the same `RequireLogin` guard,
+  so it can't be opened by navigation either.
+- The server checks it too: trips are returned only with a valid JWT and only to their owner.
+- There are no demo users or demo trips in the app. Every user creates their own account.
 
-## Database (Room)
+## Screenshots
 
-| Entity (table) | Fields | Relation |
+**Guest and account**
+
+| Explore: places | Explore: countries | Login prompt | Sign up | Validation errors | Log in |
+|---|---|---|---|---|---|
+| ![Explore — popular places](screenshots/explore_places.png) | ![Explore — countries with the visa-free filter](screenshots/explore_countries.png) | ![Guest opens My trips](screenshots/guest_prompt.png) | ![Sign up form](screenshots/signup.png) | ![Errors under the fields](screenshots/signup_errors.png) | ![Log in form](screenshots/login.png) |
+
+**Logged-in user**
+
+| My trips | Waiting to sync | Profile | Log out | Notification permission | Notifications |
+|---|---|---|---|---|---|
+| ![Trips list with the Sync button](screenshots/trips.png) | ![Offline: change waiting to sync](screenshots/trips_pending.png) | ![Profile with sync and notifications](screenshots/profile.png) | ![Log out confirmation](screenshots/logout_dialog.png) | ![Android permission dialog](screenshots/notification_permission.png) | ![Reminder and sync notifications](screenshots/notifications.png) |
+
+**Offline**
+
+| Explore offline | Profile offline | No data and no internet |
 |---|---|---|
-| `TripEntity` (`trips`) | id, title, city, country, startDate, endDate, notes, status | — |
-| `PlaceEntity` (`places`) | id, tripId, name, category, visited, position | many → one trip, `CASCADE` |
-| `PackingItemEntity` (`packing_items`) | id, tripId, name, packed, position | many → one trip, `CASCADE` |
-| `StatusChangeEntity` (`status_changes`) | id, tripId, fromStatus, toStatus, changedAt | many → one trip, `CASCADE` |
+| ![Cached catalog with the offline banner](screenshots/explore_offline.png) | ![Cached profile with the offline banner](screenshots/profile_offline.png) | ![Error state with Try again](screenshots/error_state.png) |
 
-- `TripDao` reads a trip together with its places, packing list and history as `TripWithDetails`
-  (`@Embedded` + `@Relation`) and returns it as `Flow`.
-- Full CRUD: `insert...`, `observeTrips` / `observeTrip` / `getTrip`, `updateTrip` / `updateStatus` / `toggle...`, `delete...`.
-- Several related writes (new trip + its first history record, status + history) run in `withTransaction`.
-- `position` keeps the order of places and packing items, so Undo puts an item back where it was.
-- `LocalDate` is stored as an epoch day with a `TypeConverter`; enums are stored as text.
-- Demo trips are added only on the very first launch.
+**Trip screens**
 
-## State management
+| New trip | Form validation | Places | Packing list | Status | History |
+|---|---|---|---|---|---|
+| ![New trip form](screenshots/image2.png) | ![Validation errors](screenshots/image3.png) | ![Places tab](screenshots/image4.png) | ![Packing list with templates](screenshots/image5.png) | ![Status tab](screenshots/status_planning.png) | ![Status history](screenshots/status_history.png) |
 
-| Tool | Used for | Why |
+| Weather | Same dates last year | Weather error | Undo | Share | Delete trip |
+|---|---|---|---|---|---|
+| ![Forecast by day](screenshots/weather_forecast.png) | ![Last year's weather](screenshots/weather_last_year.png) | ![Weather error](screenshots/weather_error.png) | ![Undo snackbar](screenshots/image8.png) | ![Share the plan](screenshots/image6.png) | ![Delete confirmation](screenshots/image7.png) |
+
+---
+
+## Network integration
+
+### Own backend (Django REST Framework + JWT)
+
+| Endpoint | Used for |
+|---|---|
+| `POST api/auth/register/` | sign up → user + `access` and `refresh` tokens |
+| `POST api/auth/login/` | log in → tokens |
+| `POST api/auth/refresh/` | new `access` token when the old one expires (30 min) |
+| `POST api/auth/logout/` | the `refresh` token is blacklisted on the server |
+| `GET api/auth/me/` | profile screen |
+| `GET / POST api/trips/`, `PATCH / DELETE api/trips/{id}/` | trip synchronization (paginated list, `page_size=50`) |
+| `GET api/countries/` | Explore → Countries (all pages) |
+| `GET api/places/popular/?limit=20` | Explore → Popular places |
+
+- **Retrofit** interface `BackendApi` with `suspend` functions, called from repositories inside coroutines.
+- **Authentication:**
+  - `AuthInterceptor` adds `Authorization: Bearer <access>` to every request.
+  - `TokenAuthenticator`: when the server answers **401**, it gets a new access token with the refresh token and repeats the request once.
+    If the refresh token is also rejected, the session is cleared and the user sees the login prompt.
+- **Session:** tokens are saved in **DataStore** (`SessionStore`), so the user stays logged in after a restart.
+- **Errors:**
+  - `ApiErrors.kt` turns exceptions into messages: no connection, wrong username or password, server error, or the server's own message.
+  - Validation errors from DRF (`{"username": ["…"]}`) are shown under the matching form field.
+- **Retries:**
+  - `retryIO` makes up to 3 attempts with growing pauses (0.5 s, 1 s) when the network fails.
+  - Every error screen has a **Try again** button.
+- **Weather:** the public Open-Meteo API (geocoding + forecast / archive), no API key.
+
+### Synchronization of trips
+
+```
+Phone (Room) ──push──►  Django  ──pull──► Phone (Room)
+  CREATE  → POST                          new on the server        → insert
+  UPDATE  → PATCH                         changed on the server    → update (if not changed on the phone)
+  DELETE  → DELETE                        deleted on the server    → delete
+```
+
+- Every trip in Room has `serverId` and `syncState` (`SYNCED`, `CREATE`, `UPDATE`, `DELETE`).
+  - A change on the phone is saved **immediately** to Room with the matching state, and the UI updates through `Flow`.
+  - Then a sync is started.
+- **Deleting** a trip that is already on the server marks it `DELETE` (soft delete). The row is removed only after the server confirmed.
+- `TripSyncer` first **pushes** the local changes, then **pulls** all pages from the server.
+- **Conflicts:**
+  - A trip changed on the phone and not sent yet keeps the phone's version.
+  - A trip deleted on the website is removed from the phone.
+- **Bad data:** if the server rejects a trip (e.g. the city is not found), the error is saved in `syncError` and shown on the trip card.
+- **What is synced:** title, city, dates and notes; the country is set by the server.
+  Places, packing list and statuses are features of the phone and are stored only in Room.
+
+## Offline functionality
+
+| Data | Stored in | Offline |
 |---|---|---|
-| Room `Flow` → `ViewModel` + `StateFlow` | trips, trip details, status buttons | persistent app state; outlives the Activity, so it survives rotation |
-| `MutableStateFlow<WeatherUiState>` (sealed interface) | weather screen: Loading / Success / Error | the screen is always in exactly one state; `when` shows the matching content |
-| `MutableStateFlow` in the ViewModel | search query, filter, trip form fields | screen state that is not stored in the database |
-| `Channel` → `receiveAsFlow()` | snackbar messages after an action | one-time events: shown once, not repeated after rotation |
-| `SavedStateHandle` | `tripId` navigation argument | passed from the route into the ViewModel |
-| `rememberSaveable` | open tab, chosen category, typed place / item name, delete dialog | UI state the user would not want to lose on rotation (saved to `Bundle`) |
-| `remember` | `SnackbarHostState`, coroutine scope | temporary UI objects that can't be saved and needn't be |
-| **State hoisting** | all `...Screen` composables, `TripFormScreen` fields | values come from the state, changes go up through callbacks |
+| Trips with places, packing list, statuses | Room (`trips`, `places`, `packing_items`, `status_changes`) | full create / edit / delete; changes wait for the internet |
+| Explore catalog | Room cache (`countries_cache`, `popular_places_cache`) | shown with an *Offline* banner and the time of the last update |
+| Profile | Room cache (`profile_cache`) | shown with an *Offline* banner |
+| Session | DataStore | the user stays logged in |
 
-## Project structure
+- **Cache refresh:** Explore and Profile show the cached data at once and refresh it from the server **every time the screen is opened**
+  (and with the **⟳ Refresh** button). The cache is replaced in one transaction.
+- With nothing cached and no internet, the screen shows an error with **Try again**.
+- The trips list shows *"N change(s) saved on the phone…"* while some changes are not on the server yet,
+  and every such trip has a *"⏳ Waiting to sync"* badge.
+
+## Background tasks (WorkManager)
+
+| Work | When | Constraint | What it does |
+|---|---|---|---|
+| `SyncWorker` (one-time) | after every change, after login, **⟳ Sync** | network connected | push + pull trips, refresh Explore and the profile, check reminders |
+| `SyncWorker` (periodic) | every 6 hours | network connected | same, so the phone gets trips created on the website |
+| `ReminderWorker` (periodic) | every 12 hours | none | reminder for trips that start tomorrow |
+
+- With no internet, the work **waits** for the network: it runs by itself when the connection is back, even if the app is closed.
+- A network error or server error (5xx) → `Result.retry()` with **exponential backoff** (30 s, 1 min, 2 min…), up to 5 attempts.
+- `401` (session expired) → the work stops.
+- Unique work names (`sync_now`, `APPEND_OR_REPLACE`) prevent two syncs running at the same time.
+- The **⟳ Sync** button and the Profile screen show a progress indicator while a sync is running (`getWorkInfosForUniqueWorkFlow`).
+- Logout cancels the sync work.
+
+## Notifications
+
+| Channel | Importance | Triggered by |
+|---|---|---|
+| `trip_reminders` — *Trip reminders* | default | a trip that is not completed or cancelled starts **tomorrow** (once per trip and date) |
+| `sync` — *Synchronization* | low | a sync brought trips created or deleted **on the website**, uploaded changes that were **waiting for the internet**, or the server rejected a trip |
+
+- Android 13+: the app asks for `POST_NOTIFICATIONS` once after the first login.
+  The Profile screen shows whether notifications are on and has a button to ask again or open the system settings.
+- Tapping a notification opens the app.
+- Notifications are shown only when something really happened. A sync with no changes is silent.
+
+---
+
+## Architecture (MVVM + Repository)
+
+```
+UI (Compose)                 ViewModel                    Repository                       Data sources
+─────────────                ─────────                    ──────────                       ────────────
+ExploreScreen   ◄─StateFlow─ ExploreViewModel  ──────────► ExploreRepository ──┬─► BackendApi (Retrofit)
+LoginScreen     ◄─StateFlow─ LoginViewModel    ──────────► AuthRepository   ──┤   + Room cache (CacheDao)
+ProfileScreen   ◄─StateFlow─ ProfileViewModel  ──────────► AuthRepository   ──┘   + SessionStore (DataStore)
+TripsListScreen ◄─StateFlow─ TripsListViewModel ─────────► TripRepository  ────► TripDao (Room)
+TripDetail / TripForm / Weather ... (as before)                    │
+                                                                   └─ onTripsChanged ─► WorkScheduler ─► SyncWorker ─► TripSyncer
+```
+
+- **Room is the single source of truth.** Screens read only from Room through `Flow`; the network only updates Room.
+- **ViewModels** expose `StateFlow<UiState>`; screens collect it with `collectAsStateWithLifecycle()`.
+- Every ViewModel combines several flows (`combine` + `stateIn`): data from Room, session, sync state, screen controls.
+- **Three kinds of models:**
+  - **DTO** (`data/remote/BackendDtos.kt`, `WeatherDtos.kt`) mirror the JSON;
+  - **Entities** (`data/local/Entities.kt`, `CacheEntities.kt`) are Room tables;
+  - **domain models** (`data/Models.kt`, `AccountModels.kt`, `Weather.kt`) are used by the UI.
+
+  Mappers convert between them (`data/local/Mappers.kt`, `TripSyncer`).
+- **Manual dependency injection:** `TripPlannerApplication` creates the database, `SessionStore`, Retrofit clients, repositories,
+  `TripSyncer` and `WorkScheduler` once; ViewModels get them through `viewModelFactory`.
+- **Navigation:** a bottom bar (*Explore / My trips / Profile*) + `login`, `trip/{id}`, `trip_form`, `weather/{id}`.
+  The start screen is *My trips* for a logged-in user and *Explore* for a guest.
+
+### Database (Room, version 2)
+
+| Table | Purpose |
+|---|---|
+| `trips` | trips + `serverId` (unique index), `syncState`, `syncError` |
+| `places`, `packing_items`, `status_changes` | data of a trip, `CASCADE` on delete; read with the trip as `TripWithDetails` (`@Embedded` + `@Relation`) |
+| `countries_cache`, `popular_places_cache`, `profile_cache` | cached server data for offline use |
+
+- **Migration `MIGRATION_1_2`** (`data/local/Migrations.kt`) adds the sync columns and the cache tables **without losing the user's data**.
+  Trips that existed before the update get `syncState = CREATE` and are uploaded after the first login.
+- Logout or a login as another user clears the local trips and the profile, so one user never sees another user's data.
+
+### Project structure (new and changed in the End-term)
 
 ```
 app/src/main/java/com/example/tripplanner/
-├── MainActivity.kt              # entry point: theme + navigation
-├── TripPlannerApplication.kt    # creates the database and the repositories, adds demo trips once
+├── TripPlannerApplication.kt   # dependency container, notification channels, periodic work
 ├── data/
-│   ├── Models.kt                # Trip, Place, PackingItem, PlaceCategory, TripStatus, StatusChange
-│   ├── Weather.kt               # DayWeather, TripWeather, WeatherSource, weather codes -> icon / text
-│   ├── WeatherRepository.kt     # weather repository: API calls + DTO -> model
-│   ├── TripWorkflow.kt          # status transitions and their conditions
-│   ├── PackingTemplates.kt      # ready-made packing lists
-│   ├── SampleData.kt            # demo trips for the first launch
-│   ├── TripRepository.kt        # repository interface
-│   ├── RoomTripRepository.kt    # repository implementation on Room
+│   ├── AccountModels.kt        # UserProfile, Country, PopularPlace, SyncReport (domain)
+│   ├── AuthRepository.kt       # sign up, log in, log out, profile
+│   ├── ExploreRepository.kt    # countries + popular places: server → Room cache
+│   ├── Models.kt               # + SyncState, Trip.serverId / syncState / syncError
+│   ├── RoomTripRepository.kt   # local changes mark the trip for sync
 │   ├── local/
-│   │   ├── Entities.kt          # 4 Room entities + TripWithDetails
-│   │   ├── TripDao.kt           # queries (Flow) and writes (suspend)
-│   │   ├── TripDatabase.kt      # @Database, single instance
-│   │   ├── Converters.kt        # LocalDate <-> Long
-│   │   └── Mappers.kt           # entities <-> domain models
-│   └── remote/
-│       ├── WeatherDtos.kt       # data classes for the Open-Meteo JSON
-│       ├── WeatherApi.kt        # Retrofit interface (@GET, @Query, suspend)
-│       └── RetrofitClient.kt    # Retrofit + OkHttp + Gson, single instance
+│   │   ├── CacheEntities.kt    # cache tables
+│   │   ├── CacheDao.kt         # cache queries (Flow) and replace in a transaction
+│   │   ├── Migrations.kt       # Room migration 1 → 2
+│   │   ├── TripDao.kt          # + queries for synchronization
+│   │   └── TripDatabase.kt     # version 2
+│   ├── remote/
+│   │   ├── BackendApi.kt       # Retrofit interface of our Django API
+│   │   ├── BackendDtos.kt      # DTOs for the backend JSON
+│   │   ├── BackendClient.kt    # OkHttp + Retrofit with auth
+│   │   ├── AuthHttp.kt         # AuthInterceptor + TokenAuthenticator
+│   │   └── ApiErrors.kt        # error messages, field errors, retryIO
+│   ├── session/SessionStore.kt # tokens in DataStore
+│   └── sync/TripSyncer.kt      # two-way synchronization of trips
+├── notifications/Notifications.kt  # channels and notifications
+├── work/
+│   ├── WorkScheduler.kt        # starts, schedules and cancels the work
+│   ├── SyncWorker.kt           # background sync with retries
+│   └── ReminderWorker.kt       # trip reminders
 └── ui/
-    ├── TripPlannerNavHost.kt    # routes and navigation graph
-    ├── TripsListScreen.kt       # screen 1: list, search, filters, status badges
-    ├── TripsListViewModel.kt
-    ├── TripDetailScreen.kt      # screen 2: header, Places / Packing / Status tabs, undo, share
-    ├── TripDetailViewModel.kt
-    ├── TripFormScreen.kt        # screen 3: create / edit form
-    ├── TripFormViewModel.kt
-    ├── WeatherScreen.kt         # screen 4: loading / error / LazyColumn of days
-    ├── WeatherViewModel.kt      # WeatherUiState, coroutines, error messages
-    ├── components/
-    │   ├── Components.kt        # reusable composables
-    │   └── StatusComponents.kt  # status badge, step bar, transition button, history row
-    └── theme/                   # colors, typography, shapes (Material 3)
+    ├── ExploreScreen.kt / ExploreViewModel.kt
+    ├── LoginScreen.kt   / LoginViewModel.kt
+    ├── ProfileScreen.kt / ProfileViewModel.kt
+    ├── TripPlannerNavHost.kt   # bottom bar, routes, login guard, permission request
+    └── components/StateViews.kt  # Loading, Error, Offline banner, Login prompt
 ```
 
-## Compose components
+## Technologies
 
-Reusable composables: `TripCard`, `TripCountdown`, `CityBadge`, `VisitedProgress` (places and packing),
-`PlaceRow`, `PackingRow`, `AddItemField` (both tabs), `LabeledTextField` (trip form), `AppLogo`, `EmptyState`,
-`StatusBadge` (card and header), `StatusStepper`, `StatusActionRow`, `HistoryRow`, `DayWeatherCard` (weather screen).
+| | |
+|---|---|
+| Language / UI | Kotlin, Jetpack Compose, Material 3, Navigation Compose |
+| Architecture | MVVM, Repository, unidirectional data flow, manual DI |
+| Async | Coroutines, Flow, StateFlow, `collectAsStateWithLifecycle` |
+| Local data | Room (entities, DAO, relations, transactions, migration), DataStore Preferences |
+| Network | Retrofit, OkHttp (interceptor, authenticator, logging), Gson |
+| Background | WorkManager (constraints, backoff, periodic and unique work) |
+| Backend | Django + Django REST Framework + Simple JWT + PostgreSQL, run with Docker Compose |
+| External API | Open-Meteo (weather) |
 
-Material 3: `Scaffold`, `TopAppBar`, `LazyColumn` (stable item keys), `Card`, `TabRow`, `FilterChip`, `AssistChip`,
-`OutlinedTextField`, `Checkbox`, `Button`, `OutlinedButton`, `AlertDialog`, `SnackbarHost`, `LinearProgressIndicator`, `CircularProgressIndicator`, `Image`.
+---
 
-The app uses its own Material 3 color scheme (sea teal + sunset coral) for light and dark themes.
+## Installation and configuration
+
+### 1. Start the backend
+
+The backend is the Trip Planner web project (Django + PostgreSQL + nginx in Docker Compose).
+
+```bash
+git clone https://github.com/<your-account>/<web-repo>.git
+cd <web-repo>
+cp .env.example .env          # fill in your own values (database password, secret key…)
+docker compose up -d --build
+```
+
+- In `.env`, `DJANGO_ALLOWED_HOSTS` must contain `localhost`.
+- Check that `http://localhost:8080/api/countries/` opens in the browser.
+- `.env` contains secrets and is **not** in Git. Only `.env.example` with empty values is committed.
+
+### 2. Connect the emulator to the backend
+
+The app calls `http://localhost:8080/` (set in `app/build.gradle.kts` → `buildConfigField("API_BASE_URL")`).
+Forward the emulator's port 8080 to the computer:
+
+```bash
+adb reverse tcp:8080 tcp:8080
+```
+
+On Windows, if `adb` is not in `PATH`:
+
+```bat
+:: cmd
+"%LOCALAPPDATA%\Android\Sdk\platform-tools\adb.exe" reverse tcp:8080 tcp:8080
+```
+```powershell
+# PowerShell
+& "$env:LOCALAPPDATA\Android\Sdk\platform-tools\adb.exe" reverse tcp:8080 tcp:8080
+```
+
+> `adb reverse` is reset when the emulator restarts. Run it again after every restart.
+> For a real phone in the same Wi-Fi network, set `API_BASE_URL` to `http://<computer IP>:8080/`
+> and add that IP to `DJANGO_ALLOWED_HOSTS`.
+
+Plain HTTP is allowed only for `localhost`, `127.0.0.1` and `10.0.2.2` (`res/xml/network_security_config.xml`).
+All other traffic (Open-Meteo) uses HTTPS.
+
+### 3. Run the app
+
+1. Open the project in **Android Studio** and wait for Gradle sync.
+2. Choose an emulator with **Android 8.0 (API 26)** or newer and press **Run ▶**.
+3. Create an account on the **Profile** tab → *Sign up*. Allow notifications when asked.
+
+### How to try the main scenarios
+
+- **Sync:** create a trip in the app → **⟳ Sync** → it is on the website (`http://localhost:8080`, same account).
+  Create a trip on the website → **⟳ Sync** in the app.
+- **Offline:** on the emulator the backend is reached through `adb reverse`, which keeps working in airplane mode.
+  To be really offline, turn on airplane mode **and** remove the forwarding: `adb reverse --remove tcp:8080`.
+  1. Create or edit a trip: it shows *⏳ Waiting to sync*.
+  2. Explore and Profile → **⟳ Refresh**: cached data with the *Offline* banner.
+  3. Run `adb reverse tcp:8080 tcp:8080` again, then turn airplane mode off:
+     the change is sent by itself and a notification appears.
+- **Reminder:** create a trip that starts tomorrow → **⟳ Sync** → a *starts tomorrow* notification.
+- **Session:** close the app completely and open it again. You are still logged in.
+- **Logs:** Logcat, filter `okhttp`, shows every request and response code.

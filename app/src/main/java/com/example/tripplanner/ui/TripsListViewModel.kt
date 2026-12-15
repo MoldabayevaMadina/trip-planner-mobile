@@ -8,6 +8,7 @@ import androidx.lifecycle.viewmodel.viewModelFactory
 import com.example.tripplanner.TripPlannerApplication
 import com.example.tripplanner.data.Trip
 import com.example.tripplanner.data.TripRepository
+import com.example.tripplanner.work.WorkScheduler
 import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -28,10 +29,15 @@ data class TripsListUiState(
     val filter: TripFilter = TripFilter.ALL,
     val totalCount: Int = 0,
     val isLoading: Boolean = false,
+    val pendingCount: Int = 0,      // trips changed on the phone, not yet sent to the server
+    val isSyncing: Boolean = false,
 )
 
 @OptIn(FlowPreview::class)
-class TripsListViewModel(repository: TripRepository) : ViewModel() {
+class TripsListViewModel(
+    repository: TripRepository,
+    private val workScheduler: WorkScheduler,
+) : ViewModel() {
 
 
     private val _query = MutableStateFlow("")
@@ -40,12 +46,20 @@ class TripsListViewModel(repository: TripRepository) : ViewModel() {
     private val filter = MutableStateFlow(TripFilter.ALL)
 
 
+    private val syncInfo = combine(
+        repository.observePendingCount(),
+        workScheduler.observeSyncing(),
+    ) { pending, syncing -> pending to syncing }
+
     val uiState: StateFlow<TripsListUiState> = combine(
         repository.observeTrips(),
         _query.debounce { text -> if (text.isBlank()) 0L else 300L },
         filter,
-    ) { trips, search, selectedFilter ->
+        syncInfo,
+    ) { trips, search, selectedFilter, (pending, syncing) ->
         TripsListUiState(
+            pendingCount = pending,
+            isSyncing = syncing,
             trips = trips
                 .filter { it.matchesSearch(search) && it.matchesFilter(selectedFilter) }
                 .sortedBy { it.startDate },
@@ -66,6 +80,9 @@ class TripsListViewModel(repository: TripRepository) : ViewModel() {
         filter.value = value
     }
 
+    /** Manual sync: send local changes and download trips created on the website. */
+    fun syncNow() = workScheduler.syncNow()
+
     private fun Trip.matchesSearch(search: String): Boolean =
         search.isBlank() ||
                 city.contains(search, ignoreCase = true) ||
@@ -82,7 +99,7 @@ class TripsListViewModel(repository: TripRepository) : ViewModel() {
         val Factory = viewModelFactory {
             initializer {
                 val app = this[APPLICATION_KEY] as TripPlannerApplication
-                TripsListViewModel(app.repository)
+                TripsListViewModel(app.repository, app.workScheduler)
             }
         }
     }

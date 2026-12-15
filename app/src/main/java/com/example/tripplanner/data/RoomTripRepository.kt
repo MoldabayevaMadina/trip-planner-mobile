@@ -10,12 +10,17 @@ import com.example.tripplanner.data.local.toTrip
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 
-class RoomTripRepository(private val db: TripDatabase) : TripRepository {
+/**
+ * @param onTripsChanged called after a change that has to reach the server (starts SyncWorker).
+ */
+class RoomTripRepository(
+    private val db: TripDatabase,
+    private val onTripsChanged: () -> Unit,
+) : TripRepository {
 
     private val dao = db.tripDao()
 
     private fun now() = System.currentTimeMillis()
-
 
 
     override fun observeTrips(): Flow<List<Trip>> =
@@ -26,23 +31,51 @@ class RoomTripRepository(private val db: TripDatabase) : TripRepository {
 
     override suspend fun getTrip(id: Long): Trip? = dao.getTrip(id)?.toTrip()
 
+    override fun observePendingCount(): Flow<Int> = dao.observePendingCount()
+
     // ---------- trips ----------
 
-    override suspend fun saveTrip(trip: Trip): Long = db.withTransaction {
-        if (trip.id == 0L) {
-            val id = dao.insertTrip(trip.toEntity().copy(id = 0, status = TripStatus.PLANNING))
-            dao.insertStatusChange(
-                StatusChangeEntity(tripId = id, fromStatus = null, toStatus = TripStatus.PLANNING, changedAt = now())
-            )
-            id
-        } else {
-            val current = dao.getTrip(trip.id)?.trip ?: return@withTransaction trip.id
-            dao.updateTrip(trip.toEntity().copy(status = current.status))
-            trip.id
+    override suspend fun saveTrip(trip: Trip): Long {
+        val id = db.withTransaction {
+            if (trip.id == 0L) {
+                // new trip: saved on the phone at once, uploaded later (also offline)
+                val id = dao.insertTrip(
+                    trip.toEntity().copy(
+                        id = 0, status = TripStatus.PLANNING,
+                        serverId = null, syncState = SyncState.CREATE, syncError = null,
+                    )
+                )
+                dao.insertStatusChange(
+                    StatusChangeEntity(tripId = id, fromStatus = null, toStatus = TripStatus.PLANNING, changedAt = now())
+                )
+                id
+            } else {
+                val current = dao.getTripEntity(trip.id) ?: return@withTransaction trip.id
+                dao.updateTrip(
+                    trip.toEntity().copy(
+                        status = current.status,
+                        serverId = current.serverId,
+                        // not on the server yet → still has to be created; otherwise → updated
+                        syncState = if (current.serverId == null) SyncState.CREATE else SyncState.UPDATE,
+                        syncError = null,
+                    )
+                )
+                trip.id
+            }
         }
+        onTripsChanged()
+        return id
     }
 
-    override suspend fun deleteTrip(id: Long) = dao.deleteTrip(id)
+    override suspend fun deleteTrip(id: Long) {
+        val current = dao.getTripEntity(id) ?: return
+        if (current.serverId == null) {
+            dao.deleteTrip(id)                          // never reached the server: just remove it
+        } else {
+            dao.setSyncState(id, SyncState.DELETE)      // hidden at once, deleted on the server by SyncWorker
+            onTripsChanged()
+        }
+    }
 
     // ---------- places ----------
 
@@ -116,32 +149,5 @@ class RoomTripRepository(private val db: TripDatabase) : TripRepository {
             StatusChangeEntity(tripId = tripId, fromStatus = trip.status, toStatus = target, changedAt = now())
         )
         true
-    }
-
-    // ---------- sample data ----------
-
-    override suspend fun addSampleData() {
-        db.withTransaction {
-            if (dao.countTrips() > 0) return@withTransaction
-            SampleData.trips().forEach { sample ->
-                val tripId = dao.insertTrip(sample.toEntity().copy(id = 0))
-                sample.places.forEachIndexed { i, place ->
-                    dao.insertPlace(
-                        PlaceEntity(
-                            tripId = tripId, name = place.name, category = place.category,
-                            visited = place.visited, position = i,
-                        )
-                    )
-                }
-                sample.packing.forEachIndexed { i, item ->
-                    dao.insertPackingItem(
-                        PackingItemEntity(tripId = tripId, name = item.name, packed = item.packed, position = i)
-                    )
-                }
-                dao.insertStatusChange(
-                    StatusChangeEntity(tripId = tripId, fromStatus = null, toStatus = sample.status, changedAt = now())
-                )
-            }
-        }
     }
 }

@@ -7,11 +7,16 @@ import androidx.room.Index
 import androidx.room.PrimaryKey
 import androidx.room.Relation
 import com.example.tripplanner.data.PlaceCategory
+import com.example.tripplanner.data.SyncState
 import com.example.tripplanner.data.TripStatus
 import java.time.LocalDate
 
-/** Table "trips": one row per trip. */
-@Entity(tableName = "trips")
+/**
+ * Table "trips": one row per trip.
+ * serverId — id of the same trip on the server (null until the trip is uploaded);
+ * syncState / syncError — what still has to be sent to the server and why it failed (added in version 2).
+ */
+@Entity(tableName = "trips", indices = [Index(value = ["serverId"], unique = true)])
 data class TripEntity(
     @PrimaryKey(autoGenerate = true) val id: Long = 0,
     val title: String,
@@ -21,6 +26,9 @@ data class TripEntity(
     val endDate: LocalDate,
     val notes: String = "",
     val status: TripStatus = TripStatus.PLANNING,
+    val serverId: Long? = null,
+    val syncState: SyncState = SyncState.CREATE,
+    val syncError: String? = null,
 )
 
 /** Table "places": places of a trip. Deleted together with the trip (CASCADE). */

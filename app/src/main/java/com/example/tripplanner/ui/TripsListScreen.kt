@@ -7,9 +7,15 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.OutlinedTextField
@@ -42,6 +48,7 @@ fun TripsListRoute(
         onFilterChange = viewModel::onFilterChange,
         onTripClick = onTripClick,
         onAddTrip = onAddTrip,
+        onSync = viewModel::syncNow,
     )
 }
 
@@ -55,14 +62,39 @@ fun TripsListScreen(
     onFilterChange: (TripFilter) -> Unit,
     onTripClick: (Long) -> Unit,
     onAddTrip: () -> Unit,
+    onSync: () -> Unit,
 ) {
     Scaffold(
-        topBar = { TopAppBar(title = { Text("My trips") }) },
+        topBar = {
+            TopAppBar(
+                title = { Text("My trips") },
+                actions = {
+                    if (state.isSyncing) {
+                        CircularProgressIndicator(modifier = Modifier.padding(end = 16.dp).size(20.dp), strokeWidth = 2.dp)
+                    } else {
+                        TextButton(onClick = onSync) { Text("⟳ Sync") }
+                    }
+                },
+            )
+        },
         floatingActionButton = {
             ExtendedFloatingActionButton(onClick = onAddTrip) { Text("+ New trip") }
         },
     ) { padding ->
         Column(modifier = Modifier.padding(padding).fillMaxSize()) {
+            if (state.pendingCount > 0) {
+                Card(
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.tertiaryContainer),
+                    modifier = Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, bottom = 8.dp),
+                ) {
+                    Text(
+                        text = "⏳ ${state.pendingCount} change(s) saved on the phone. " +
+                                "They will be sent to the server when the internet is available.",
+                        style = MaterialTheme.typography.bodySmall,
+                        modifier = Modifier.padding(12.dp),
+                    )
+                }
+            }
             OutlinedTextField(
                 value = query,
                 onValueChange = onQueryChange,

@@ -12,6 +12,13 @@ enum class PlaceCategory(val emoji: String, val label: String) {
     OTHER("📍", "Other"),
 }
 
+/**
+ * Sync state of a trip with the server (our Django REST API).
+ * SYNCED — the same on the phone and on the server;
+ * CREATE / UPDATE / DELETE — changed on the phone, waiting to be sent (works offline).
+ */
+enum class SyncState { SYNCED, CREATE, UPDATE, DELETE }
+
 /** Stage of a trip. Changes only through TripWorkflow rules. */
 enum class TripStatus(val emoji: String, val label: String) {
     PLANNING("📝", "Planning"),
@@ -56,6 +63,9 @@ data class Trip(
     val notes: String = "",
     val status: TripStatus = TripStatus.PLANNING,
     val history: List<StatusChange> = emptyList(),
+    val serverId: Long? = null,
+    val syncState: SyncState = SyncState.CREATE,
+    val syncError: String? = null,
 ) {
     val daysCount: Int
         get() = ChronoUnit.DAYS.between(startDate, endDate).toInt() + 1
