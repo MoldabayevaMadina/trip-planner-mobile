@@ -5,7 +5,7 @@ move the trip from planning to the end, check the weather for every day, and kee
 **Trip Planner website**. A trip created on the phone, even offline, appears on the website, and the other way round.
 
 The app works with its **own backend**: the Django REST API of the Trip Planner web project
-(`https://github.com/<your-account>/<web-repo>`). The website and the app share one account and one list of trips.
+(`https://github.com/MoldabayevaMadina/trip-planner.git`). The website and the app share one account and one list of trips.
 
 Built with **Kotlin**, **Jetpack Compose**, **Material 3**, **Navigation Compose**, **Room**, **Retrofit + OkHttp**,
 **DataStore**, **WorkManager** and **Coroutines / Flow**.
@@ -269,8 +269,8 @@ app/src/main/java/com/example/tripplanner/
 The backend is the Trip Planner web project (Django + PostgreSQL + nginx in Docker Compose).
 
 ```bash
-git clone https://github.com/<your-account>/<web-repo>.git
-cd <web-repo>
+git clone https://github.com/MoldabayevaMadina/trip-planner.git
+cd <trip-planner>
 cp .env.example .env          # fill in your own values (database password, secret key…)
 docker compose up -d --build
 ```
